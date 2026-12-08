@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>ให้คะแนนคลิป</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script>
+/* =========================================================
+   ⚙️ ตั้งค่าตรงนี้ที่เดียว
+   ========================================================= */
+const CONFIG = {
+  title: 'ประกวดคลิปแนะนำแผนกวิชา',
+
+  // (ไม่บังคับ) URL ของ Google Apps Script Web App — ใส่แล้วจะมีปุ่ม "ส่งคะแนนเข้า Google Sheet"
+  sheetUrl: '',
+
+  // ป้ายของแต่ละระดับคะแนน (5 → 1)
+  scale: { 5: 'ดีมาก', 4: 'ดี', 3: 'พอใช้', 2: 'ควรปรับปรุง', 1: 'ต้องปรับปรุง' },
+
+  // เกณฑ์ (แต่ละข้อ 1–5 คะแนน)
+  criteria: [
+    'เนื้อหาตรงโจทย์และความคิดสร้างสรรค์',
+    'เทคนิคการถ่ายทำและตัดต่อ',
+    'การสื่อสารและความน่าสนใจ',
+  ],
+
+  // คลิป — url รองรับ YouTube (รวม Shorts), Google Drive, หรือไฟล์ .mp4 (ลิงก์ตรง / ไฟล์ในโฟลเดอร์เดียวกัน)
+  clips: [
+    { code: 'V01', title: '1127', team: 'Mr.Worachit', url: 'videos/v01.mp4' },
+    { code: 'V02', title: '684', team: '16-ชนน สุทธิรักษ์', url: 'videos/v02.mp4' },
+    { code: 'V03', title: 'FINAL มีเสียงจบ', team: '21ปวรุตม์ ดีสุรรณ์', url: 'videos/v03.mp4' },
+    { code: 'V04', title: '(ไม่ระบุชื่อผลงาน)', team: 'Thunwarit Preechasuk', url: 'videos/v04.mp4' },
+    { code: 'V05', title: 'คลิป2', team: '26-punnawit', url: 'videos/v05.mp4' },
+    { code: 'V06', title: 'ช่างกลโรงงาน วท.เลย 2569', team: 'อภิสิทธิ์ แสนหาญ', url: 'videos/v06.mp4', landscape: true },
+    { code: 'V07', title: 'แนะนำแผนก', team: '03 รุจบดี ศรีอุดม', url: 'videos/v07.mp4' },
+    { code: 'V08', title: 'แนะนำแผนกวิชาช่างยนต์-69', team: 'watin payupol', url: 'videos/v08.mp4' },
+  ],
+};
+</script>
+<style>
+  :root {
+    --ink: #0f2a3d; --brand: #2f5f7f; --brand-2: #3f7ea6; --bg: #eef3f7; --card: #fff;
+    --line: #d6e1ea; --muted: #6b8193; --pick: #f4a259; --ok: #2a9d8f;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; }
+  body { font-family: 'Prompt', system-ui, sans-serif; background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.5; }
+  button { font: inherit; cursor: pointer; border: 0; }
+  .hidden { display: none !important; }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 0 14px calc(96px + var(--safe-b)); }
+
+  /* top bar */
+  .top { position: sticky; top: 0; z-index: 5; background: var(--brand); color: #fff; padding: 10px 14px; }
+  .top-in { max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  .top b { font-weight: 600; }
+  .top .sp { flex: 1; }
+  .top button { background: rgba(255,255,255,.15); color: #fff; padding: 6px 12px; border-radius: 99px; font-size: 13px; }
+  .prog { height: 4px; background: rgba(255,255,255,.25); border-radius: 9px; margin: 8px auto 0; max-width: 480px; overflow: hidden; }
+  .prog i { display: block; height: 100%; background: var(--pick); transition: width .3s; }
+
+  /* clip */
+  .meta { padding: 14px 2px 8px; }
+  .code { display: inline-block; background: var(--brand); color: #fff; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 99px; margin-right: 6px; vertical-align: 2px; }
+  .meta h2 { margin: 0; font-size: 19px; display: inline; }
+  .meta .team { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .video { position: relative; width: min(100%, calc(62vh * 9 / 16)); margin: 0 auto; aspect-ratio: 9 / 16; background: #0b1c28; border-radius: 16px; overflow: hidden; box-shadow: 0 8px 24px rgba(15,42,61,.25); }
+  .video iframe, .video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; object-fit: contain; }
+  .video.landscape { width: 100%; aspect-ratio: 16 / 9; }
+  .video .none { position: absolute; inset: 0; display: grid; place-items: center; color: #8fb0c6; }
+
+  /* criteria */
+  .crit { background: var(--card); border-radius: 16px; padding: 14px; margin-top: 14px; border: 2px solid transparent; transition: border-color .2s; }
+  .crit.done { border-color: #cfe6e2; }
+  .crit-h { display: flex; gap: 8px; align-items: baseline; margin-bottom: 10px; }
+  .crit-h .n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--bg); color: var(--brand); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  .crit.done .crit-h .n { background: var(--ok); color: #fff; }
+  .crit-h .t { font-weight: 600; }
+  .crit-h .lbl { margin-left: auto; font-size: 13px; color: var(--pick); font-weight: 600; white-space: nowrap; }
+  .scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .scale button { aspect-ratio: 1 / 1; max-height: 64px; width: 100%; border-radius: 12px; background: var(--brand); color: #fff; font-size: 22px; font-weight: 700; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); transition: transform .08s, background .15s; }
+  .scale button:active { transform: scale(.94); }
+  .scale button.on { background: var(--pick); color: var(--ink); box-shadow: 0 0 0 3px rgba(244,162,89,.35), inset 0 -3px 0 rgba(0,0,0,.12); }
+  .scale.picked button:not(.on) { background: #9fb6c6; }
+  .note { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 70px; resize: vertical; background: #fbfdfe; color: var(--ink); }
+  .note:focus { outline: 2px solid var(--brand-2); border-color: transparent; }
+
+  /* bottom nav */
+  .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: #fff; border-top: 1px solid var(--line); padding: 10px 14px calc(10px + var(--safe-b)); }
+  .nav-in { max-width: 480px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+  .nav .total { flex: 1; text-align: center; font-size: 13px; color: var(--muted); line-height: 1.2; }
+  .nav .total b { display: block; font-size: 22px; color: var(--ink); }
+  .btn { padding: 12px 18px; border-radius: 12px; background: var(--bg); color: var(--brand); font-weight: 600; min-width: 96px; }
+  .btn.primary { background: var(--brand); color: #fff; }
+  .btn:disabled { opacity: .35; }
+
+  /* start / summary */
+  .panel { background: var(--card); border-radius: 18px; padding: 20px; margin-top: 18px; }
+  .panel h1 { font-size: 22px; margin: 0 0 4px; }
+  .panel input { width: 100%; font: inherit; font-size: 17px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; margin: 12px 0; }
+  .wide { width: 100%; padding: 14px; border-radius: 12px; background: var(--brand); color: #fff; font-weight: 600; font-size: 16px; margin-top: 8px; }
+  .wide.ghost { background: var(--bg); color: var(--brand); }
+  .row { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .row:last-child { border-bottom: 0; }
+  .row .st { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--bg); color: var(--muted); }
+  .row .st.ok { background: var(--ok); color: #fff; }
+  .row .st.part { background: #fde7d3; color: #b5651d; }
+  .row .nm { flex: 1; min-width: 0; }
+  .row .nm div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .sc { font-weight: 700; font-size: 17px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 99px; font-size: 14px; z-index: 9; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- หน้าเริ่ม: ใส่ชื่อกรรมการ -->
+<div id="startView" class="wrap hidden">
+  <div class="panel">
+    <h1 id="startTitle"></h1>
+    <div class="muted" id="startInfo"></div>
+    <input id="judgeName" placeholder="ชื่อกรรมการ" autocomplete="name" />
+    <button class="wide" id="startBtn">เริ่มให้คะแนน →</button>
+  </div>
+</div>
+
+<!-- หน้าให้คะแนนทีละคลิป -->
+<div id="clipView" class="hidden">
+  <div class="top">
+    <div class="top-in">
+      <b id="counter"></b>
+      <span class="sp"></span>
+      <button id="listBtn">☰ รายการ / สรุป</button>
+    </div>
+    <div class="prog"><i id="progBar"></i></div>
+  </div>
+  <div class="wrap">
+    <div class="meta">
+      <span class="code" id="cCode"></span><h2 id="cTitle"></h2>
+      <div class="team" id="cTeam"></div>
+    </div>
+    <div class="video" id="cVideo"></div>
+    <div id="critBox"></div>
+    <div class="crit">
+      <div class="crit-h"><span class="t">💬 ความคิดเห็น (ไม่บังคับ)</span></div>
+      <textarea class="note" id="cNote" placeholder="จุดเด่น / ข้อเสนอแนะ"></textarea>
+    </div>
+  </div>
+  <div class="nav">
+    <div class="nav-in">
+      <button class="btn" id="prevBtn">← ก่อน</button>
+      <div class="total">คะแนนรวม<b id="cTotal">0</b></div>
+      <button class="btn primary" id="nextBtn">ถัดไป →</button>
+    </div>
+  </div>
+</div>
+
+<!-- หน้าสรุป -->
+<div id="sumView" class="wrap hidden">
+  <div class="panel">
+    <h1>สรุปคะแนน</h1>
+    <div class="muted" id="sumInfo"></div>
+    <div id="sumList" style="margin-top:8px"></div>
+  </div>
+  <div class="panel">
+    <button class="wide" id="sendBtn">📤 ส่งคะแนนเข้า Google Sheet</button>
+    <button class="wide ghost" id="csvBtn">⬇ ดาวน์โหลด CSV</button>
+    <button class="wide ghost" id="backBtn">← กลับไปให้คะแนนต่อ</button>
+    <p class="muted" style="text-align:center;margin:14px 0 0">คะแนนบันทึกในเครื่องนี้อัตโนมัติ ปิดแล้วเปิดใหม่ก็ยังอยู่<br>
+      <a href="#" id="resetLink" style="color:var(--muted)">ล้างคะแนนทั้งหมด / เปลี่ยนกรรมการ</a></p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const MAX = CONFIG.criteria.length * 5;
+const KEY = 'clipscore:' + CONFIG.title;
+let S = load();           // { judge, idx, data: { [code]: { s: [..], note } } }
+let showing = null;
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || { judge: '', idx: 0, data: {} }; }
+  catch { return { judge: '', idx: 0, data: {} }; }
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }
+function rec(code) { return (S.data[code] ||= { s: Array(CONFIG.criteria.length).fill(null), note: '' }); }
+const total = (r) => r ? r.s.reduce((a, v) => a + (v || 0), 0) : 0;
+const filled = (r) => r ? r.s.filter((v) => v != null).length : 0;
+const complete = (r) => filled(r) === CONFIG.criteria.length;
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800);
+}
+function show(id) {
+  ['startView', 'clipView', 'sumView'].forEach((v) => $('#' + v).classList.toggle('hidden', v !== id));
+  showing = id; window.scrollTo(0, 0);
+}
+
+function videoHTML(u) {
+  let m = (u || '').match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+  if (m) return `<iframe src="https://www.youtube.com/embed/${m[1]}?playsinline=1&rel=0" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+  m = (u || '').match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/);
+  if (m) return `<iframe src="https://drive.google.com/file/d/${m[1]}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
+  if (u) return `<video src="${esc(u)}" controls playsinline preload="metadata" onloadedmetadata="this.parentNode.classList.toggle('landscape', this.videoWidth > this.videoHeight)"></video>`;
+  return `<div class="none">ยังไม่มีคลิป</div>`;
+}
+
+// ---------- หน้าเริ่ม ----------
+function renderStart() {
+  $('#startTitle').textContent = CONFIG.title;
+  $('#startInfo').textContent = `${CONFIG.clips.length} คลิป · ${CONFIG.criteria.length} เกณฑ์ · เกณฑ์ละ 1–5 คะแนน (เต็ม ${MAX})`;
+  $('#judgeName').value = S.judge;
+  show('startView');
+}
+$('#startBtn').onclick = () => {
+  const n = $('#judgeName').value.trim();
+  if (!n) { toast('ใส่ชื่อกรรมการก่อนนะ'); return; }
+  S.judge = n; save(); openClip(S.idx || 0);
+};
+
+// ---------- หน้าคลิป ----------
+function openClip(i) {
+  i = Math.max(0, Math.min(CONFIG.clips.length - 1, i));
+  S.idx = i; save();
+  const c = CONFIG.clips[i], r = rec(c.code);
+  $('#counter').textContent = `คลิป ${i + 1} / ${CONFIG.clips.length}`;
+  const done = CONFIG.clips.filter((x) => complete(S.data[x.code])).length;
+  $('#progBar').style.width = `${(done / CONFIG.clips.length) * 100}%`;
+  $('#cCode').textContent = c.code || `#${i + 1}`;
+  $('#cTitle').textContent = c.title;
+  $('#cTeam').textContent = c.team ? `👥 ${c.team}` : '';
+  $('#cVideo').classList.toggle('landscape', !!c.landscape);
+  $('#cVideo').innerHTML = videoHTML(c.url);
+  $('#cNote').value = r.note || '';
+  $('#critBox').innerHTML = CONFIG.criteria.map((name, k) => `
+    <div class="crit ${r.s[k] != null ? 'done' : ''}" data-k="${k}">
+      <div class="crit-h"><span class="n">${k + 1}</span><span class="t">${esc(name)}</span>
+        <span class="lbl">${r.s[k] != null ? esc(CONFIG.scale[r.s[k]]) : ''}</span></div>
+      <div class="scale ${r.s[k] != null ? 'picked' : ''}">
+        ${[5, 4, 3, 2, 1].map((v) => `<button data-v="${v}" class="${r.s[k] === v ? 'on' : ''}" aria-label="${v} ${esc(CONFIG.scale[v])}">${v}</button>`).join('')}
+      </div>
+    </div>`).join('');
+  updateNav();
+  show('clipView');
+}
+function updateNav() {
+  const i = S.idx, r = rec(CONFIG.clips[i].code);
+  $('#cTotal').innerHTML = `${total(r)}<span style="font-size:13px;color:var(--muted)"> / ${MAX}</span>`;
+  $('#prevBtn').disabled = i === 0;
+  $('#nextBtn').textContent = i === CONFIG.clips.length - 1 ? 'สรุปผล ✓' : 'ถัดไป →';
+}
+
+$('#critBox').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  const box = b.closest('.crit'), k = +box.dataset.k, v = +b.dataset.v;
+  const r = rec(CONFIG.clips[S.idx].code);
+  r.s[k] = r.s[k] === v ? null : v;        // กดซ้ำ = ยกเลิก
+  save();
+  box.classList.toggle('done', r.s[k] != null);
+  box.querySelector('.scale').classList.toggle('picked', r.s[k] != null);
+  box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', +x.dataset.v === r.s[k]));
+  box.querySelector('.lbl').textContent = r.s[k] != null ? CONFIG.scale[r.s[k]] : '';
+  if (navigator.vibrate) navigator.vibrate(12);
+  updateNav();
+});
+$('#cNote').addEventListener('input', (e) => { rec(CONFIG.clips[S.idx].code).note = e.target.value; save(); });
+
+function leaveCheck() {
+  const r = rec(CONFIG.clips[S.idx].code);
+  if (!complete(r) && filled(r) > 0) toast(`คลิปนี้ยังให้คะแนนไม่ครบ (${filled(r)}/${CONFIG.criteria.length})`);
+}
+$('#prevBtn').onclick = () => { openClip(S.idx - 1); };
+$('#nextBtn').onclick = () => {
+  leaveCheck();
+  if (S.idx === CONFIG.clips.length - 1) renderSummary(); else openClip(S.idx + 1);
+};
+$('#listBtn').onclick = renderSummary;
+
+// ---------- สรุป ----------
+function renderSummary() {
+  const done = CONFIG.clips.filter((c) => complete(S.data[c.code])).length;
+  $('#sumInfo').textContent = `กรรมการ: ${S.judge} · ให้ครบแล้ว ${done}/${CONFIG.clips.length} คลิป · แตะเพื่อเปิดคลิป`;
+  $('#sumList').innerHTML = CONFIG.clips.map((c, i) => {
+    const r = S.data[c.code], f = filled(r);
+    const st = complete(r) ? 'ok' : f ? 'part' : '';
+    return `<div class="row" data-i="${i}">
+      <div class="st ${st}">${complete(r) ? '✓' : f ? f : i + 1}</div>
+      <div class="nm"><div><b>${esc(c.code)}</b> ${esc(c.title)}</div><div class="muted">${esc(c.team || '')}</div></div>
+      <div class="sc">${f ? total(r) : '–'}<span class="muted">/${MAX}</span></div>
+    </div>`;
+  }).join('');
+  $('#sendBtn').classList.toggle('hidden', !CONFIG.sheetUrl);
+  show('sumView');
+}
+$('#sumList').addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) openClip(+r.dataset.i); });
+$('#backBtn').onclick = () => openClip(S.idx);
+
+function rows() {
+  return CONFIG.clips.map((c) => {
+    const r = S.data[c.code] || { s: [], note: '' };
+    return { code: c.code, title: c.title, team: c.team || '', scores: CONFIG.criteria.map((_, k) => r.s[k] ?? ''), total: total(r), note: r.note || '', complete: complete(r) };
+  });
+}
+$('#csvBtn').onclick = () => {
+  const q = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const head = ['กรรมการ', 'รหัส', 'ชื่อผลงาน', 'ทีม', ...CONFIG.criteria, `รวม (${MAX})`, 'ความคิดเห็น'];
+  const lines = [head, ...rows().map((r) => [S.judge, r.code, r.title, r.team, ...r.scores, r.total, r.note])].map((a) => a.map(q).join(','));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `คะแนน-${S.judge}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('#sendBtn').onclick = async () => {
+  const incomplete = rows().filter((r) => !r.complete).length;
+  if (incomplete && !confirm(`ยังมี ${incomplete} คลิปที่ให้คะแนนไม่ครบ ส่งเท่าที่มีเลยไหม?`)) return;
+  const btn = $('#sendBtn'); btn.disabled = true; btn.textContent = 'กำลังส่ง…';
+  try {
+    await fetch(CONFIG.sheetUrl, {
+      method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ judge: S.judge, criteria: CONFIG.criteria, rows: rows() }),
+    });
+    toast('ส่งคะแนนแล้ว ✓ (ส่งซ้ำได้ ระบบจะทับของเดิม)');
+  } catch { toast('ส่งไม่สำเร็จ เช็คเน็ตแล้วลองใหม่ หรือใช้ CSV แทน'); }
+  btn.disabled = false; btn.textContent = '📤 ส่งคะแนนเข้า Google Sheet';
+};
+$('#resetLink').onclick = (e) => {
+  e.preventDefault();
+  if (!confirm('ล้างคะแนนทั้งหมดในเครื่องนี้? (ถ้ายังไม่ได้ส่ง/ดาวน์โหลด จะหายถาวร)')) return;
+  localStorage.removeItem(KEY); S = load(); renderStart();
+};
+
+document.title = CONFIG.title;
+if (S.judge) openClip(S.idx || 0); else renderStart();
+</script>
+</body>
+</html>
